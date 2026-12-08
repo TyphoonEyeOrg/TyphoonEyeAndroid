@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -581,17 +580,17 @@ private fun TimelineTab(
     modifier: Modifier = Modifier
 ) {
     val listState = rememberLazyListState()
-    val userDragInProgress by listState.interactionSource.collectIsDraggedAsState()
     val kind = if (isForecast) TrackPointKind.Forecast else TrackPointKind.Observed
-    LaunchedEffect(selection, points.size, isForecast, userDragInProgress) {
-        // Item 0 is the section header. Follow a paused tap or scrub too; a finger
-        // already dragging this list is the only reason to stay put.
+    // Keys are the selected item only. Drag and fling are read here, not as keys,
+    // so lifting a finger does not restart this effect and yank the list back.
+    LaunchedEffect(selection, points.size, isForecast) {
         val displayIndex = timelineFollowIndex(
             selection = selection,
             listKind = kind,
             pointCount = points.size,
-            userDragInProgress = userDragInProgress
+            userDragInProgress = listState.isScrollInProgress
         ) ?: return@LaunchedEffect
+        // Item 0 is the section header.
         listState.animateScrollToItem(displayIndex + 1)
     }
     if (points.isEmpty()) {
