@@ -208,6 +208,15 @@
     <string name="track_map_hint_no_wind">历史实线 · 预报虚线 · 可缩放拖动</string>
     <string name="map_track_draw_failed">无法绘制路径，请稍后重试</string>
     <string name="map_load_failed">地图加载失败，请检查网络后重试</string>
+    <string name="path_replay_play">播放路径</string>
+    <string name="path_replay_pause">暂停路径</string>
+    <string name="path_replay_slider">实况路径位置</string>
+    <string name="path_replay_position">第 %1$d 个观测，共 %2$d 个</string>
+    <string name="path_replay_forecast_selected">已选中预报点，播放已暂停。</string>
+    <string name="path_replay_showing">所选观测时刻：%1$s</string>
+    <string name="path_replay_showing_forecast">所选预报点：%1$s</string>
+    <string name="cd_track_point_observed">实况点 %1$s</string>
+    <string name="cd_track_point_forecast">预报点 %1$s</string>
     <string name="timeline_wind_speed">风速 %1$s m/s</string>
     <string name="timeline_pressure">气压 %1$s hPa</string>
     <string name="timeline_intensity">强度 %1$s</string>
