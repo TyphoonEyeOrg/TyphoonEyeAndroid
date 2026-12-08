@@ -11,6 +11,7 @@ import seamain.org.typhoonEye.domain.model.TrackPointKind
 import seamain.org.typhoonEye.domain.model.TrackSelection
 import seamain.org.typhoonEye.domain.model.TyphoonPoint
 import seamain.org.typhoonEye.domain.replay.PathReplay
+import seamain.org.typhoonEye.domain.replay.forTyphoon
 import seamain.org.typhoonEye.domain.replay.trackDrawModel
 
 /**
@@ -153,6 +154,37 @@ class PathReplayTest {
         assertTrue(reloaded.playing)
         assertEquals(TrackSelection(TrackPointKind.Observed, 1), reloaded.selection)
         assertEquals(5, reloaded.observedCount)
+    }
+
+    @Test
+    fun sameTyphoonReload_shorterTrackStopsOutOfRangePlayhead() {
+        val replay = PathReplay()
+        replay.bind("NP_2609", observedCount = 4, forecastCount = 1)
+        replay.play()
+        repeat(3) { replay.advance() }
+        assertEquals(3, replay.snapshot().observedIndex)
+        assertTrue(replay.snapshot().playing)
+
+        val reloaded = replay.bind("NP_2609", observedCount = 2, forecastCount = 0)
+        assertFalse(reloaded.playing)
+        assertNull(reloaded.selection)
+        assertEquals(1, reloaded.observedIndex)
+        assertEquals(2, reloaded.observedCount)
+    }
+
+    @Test
+    fun forTyphoon_hidesAnotherStormsPlayhead() {
+        val replay = PathReplay()
+        replay.bind("NP_2609", observedCount = 4, forecastCount = 1)
+        val playing = replay.play()
+        assertEquals("NP_2609", playing.stormId)
+        assertEquals(playing, playing.forTyphoon("NP_2609"))
+
+        val hidden = playing.forTyphoon("NP_2610")
+        assertNull(hidden.stormId)
+        assertNull(hidden.selection)
+        assertFalse(hidden.playing)
+        assertEquals(0, hidden.observedCount)
     }
 
     @Test

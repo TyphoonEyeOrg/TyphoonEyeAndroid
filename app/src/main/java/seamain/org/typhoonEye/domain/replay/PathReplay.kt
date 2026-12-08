@@ -14,6 +14,8 @@ import seamain.org.typhoonEye.domain.model.TrackSelection
  * This does not invent positions between observations.
  */
 data class PathReplayState(
+    /** Storm this playhead belongs to. A different id must not reuse the selection. */
+    val stormId: String? = null,
     val selection: TrackSelection? = null,
     val playing: Boolean = false,
     /**
@@ -27,6 +29,13 @@ data class PathReplayState(
 ) {
     val sliderMax: Int get() = (observedCount - 1).coerceAtLeast(0)
 }
+
+/**
+ * Selection for [stormId] only. A playhead bound to another storm is hidden so the
+ * first frame after a switch cannot highlight the previous typhoon.
+ */
+fun PathReplayState.forTyphoon(stormId: String): PathReplayState =
+    if (this.stormId == stormId) this else PathReplayState()
 
 class PathReplay {
 
@@ -47,6 +56,7 @@ class PathReplay {
         if (switched || boundId == null) {
             boundId = stormId
             state = PathReplayState(
+                stormId = stormId,
                 selection = null,
                 playing = false,
                 observedIndex = (observed - 1).coerceAtLeast(0),
@@ -71,6 +81,7 @@ class PathReplay {
             else -> (observed - 1).coerceAtLeast(0)
         }
         state = PathReplayState(
+            stormId = stormId,
             selection = kept,
             playing = playing,
             observedIndex = observedIndex,

@@ -332,6 +332,7 @@ fun DetailScreen(
                         points = typhoon.points.asReversed(),
                         isForecast = false,
                         selection = replay.selection,
+                        playing = replay.playing,
                         onSelectPoint = onSelectTrackPoint,
                         emptyText = if (trackMissing) {
                             stringResource(R.string.history_track_missing)
@@ -346,6 +347,7 @@ fun DetailScreen(
                         points = typhoon.forecastPoints,
                         isForecast = true,
                         selection = replay.selection,
+                        playing = replay.playing,
                         onSelectPoint = onSelectTrackPoint,
                         emptyText = if (historicalRecord) {
                             stringResource(R.string.history_forecast_absent)
@@ -564,13 +566,18 @@ private fun TimelineTab(
     points: List<TyphoonPoint>,
     isForecast: Boolean,
     selection: TrackSelection?,
+    playing: Boolean,
     onSelectPoint: (TrackSelection) -> Unit,
     emptyText: String,
     modifier: Modifier = Modifier
 ) {
     val listState = rememberLazyListState()
     val kind = if (isForecast) TrackPointKind.Forecast else TrackPointKind.Observed
-    LaunchedEffect(selection, points.size, isForecast) {
+    LaunchedEffect(selection, playing, points.size, isForecast) {
+        if (!playing) return@LaunchedEffect
+        // A finger on the list owns the scroll. Playback must not jump it, and a
+        // paused tap must not scroll either — this effect runs only while playing.
+        if (listState.isScrollInProgress) return@LaunchedEffect
         val selected = selection ?: return@LaunchedEffect
         if (selected.kind != kind || points.isEmpty()) return@LaunchedEffect
         val displayIndex = if (isForecast) selected.index else points.lastIndex - selected.index
