@@ -207,6 +207,15 @@
     <string name="track_map_hint_no_wind">Solid history · dashed forecast · pinch to zoom</string>
     <string name="map_track_draw_failed">Couldn’t draw track</string>
     <string name="map_load_failed">Couldn’t load map</string>
+    <string name="path_replay_play">Play path</string>
+    <string name="path_replay_pause">Pause path</string>
+    <string name="path_replay_slider">Observed track position</string>
+    <string name="path_replay_position">Observation %1$d of %2$d</string>
+    <string name="path_replay_forecast_selected">Forecast point selected. Playback is paused.</string>
+    <string name="path_replay_showing">Selected observation: %1$s</string>
+    <string name="path_replay_showing_forecast">Selected forecast: %1$s</string>
+    <string name="cd_track_point_observed">Observed point %1$s</string>
+    <string name="cd_track_point_forecast">Forecast point %1$s</string>
     <string name="timeline_wind_speed">Wind %1$s m/s</string>
     <string name="timeline_pressure">Pressure %1$s hPa</string>
     <string name="timeline_intensity">Intensity %1$s</string>

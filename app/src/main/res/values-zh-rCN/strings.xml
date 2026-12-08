@@ -52,4 +52,14 @@
     <string name="share_demo_prefix">【示例数据，非真实台风】</string>
     <string name="source_juhe">聚合数据</string>
     <string name="source_qweather">和风天气</string>
+    <!-- TYP-15 -->
+    <string name="path_replay_play">播放路径</string>
+    <string name="path_replay_pause">暂停路径</string>
+    <string name="path_replay_slider">实况路径位置</string>
+    <string name="path_replay_position">第 %1$d 个观测，共 %2$d 个</string>
+    <string name="path_replay_forecast_selected">已选中预报点，播放已暂停。</string>
+    <string name="path_replay_showing">所选观测时刻：%1$s</string>
+    <string name="path_replay_showing_forecast">所选预报点：%1$s</string>
+    <string name="cd_track_point_observed">实况点 %1$s</string>
+    <string name="cd_track_point_forecast">预报点 %1$s</string>
 </resources>
