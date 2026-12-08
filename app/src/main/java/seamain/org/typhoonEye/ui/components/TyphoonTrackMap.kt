@@ -1,6 +1,7 @@
 package seamain.org.typhoonEye.ui.components
 
 import android.graphics.Color as AndroidColor
+import android.graphics.RectF
 import android.os.Build
 import android.util.Log
 import android.view.MotionEvent
@@ -31,6 +32,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,8 +71,11 @@ import org.maplibre.geojson.Point
 import org.maplibre.geojson.Polygon
 import seamain.org.typhoonEye.BuildConfig
 import seamain.org.typhoonEye.R
+import seamain.org.typhoonEye.domain.model.TrackPointKind
+import seamain.org.typhoonEye.domain.model.TrackSelection
 import seamain.org.typhoonEye.domain.model.TyphoonPoint
 import seamain.org.typhoonEye.domain.model.UserLocation
+import seamain.org.typhoonEye.domain.replay.trackDrawModel
 import seamain.org.typhoonEye.domain.util.CoordTransform
 import seamain.org.typhoonEye.ui.util.MapBasemap
 import seamain.org.typhoonEye.ui.util.MapBasemapPolicy
@@ -115,6 +120,10 @@ private const val LAYER_WIND12_LINE = "ty-wind-12-line"
 private const val LAYER_USER_LINK = "ty-user-link-layer"
 private const val LAYER_USER = "ty-user-layer"
 private const val USER_COLOR = "#1E88E5"
+private const val PROP_KIND = "kind"
+private const val PROP_INDEX = "index"
+private const val KIND_OBSERVED = "observed"
+private const val KIND_FORECAST = "forecast"
 private const val ASSET_STYLE_AMAP = "asset://map_style_amap.json"
 private const val ASSET_STYLE_AMAP_DARK = "asset://map_style_amap_dark.json"
 private const val DEMO_STYLE = "https://demotiles.maplibre.org/style.json"
@@ -148,7 +157,9 @@ fun TyphoonTrackMap(
     forecastColor: Color,
     modifier: Modifier = Modifier,
     userLocation: UserLocation? = null,
-    preferredBasemap: MapBasemap = MapBasemap.Auto
+    preferredBasemap: MapBasemap = MapBasemap.Auto,
+    selection: TrackSelection? = null,
+    onSelectPoint: (TrackSelection) -> Unit = {}
 ) {
     val inspection = LocalInspectionMode.current
     val context = LocalContext.current
@@ -173,7 +184,9 @@ fun TyphoonTrackMap(
                 forecast = forecast,
                 historyColor = historyColor,
                 forecastColor = forecastColor,
-                modifier = modifier
+                modifier = modifier,
+                selection = selection,
+                onSelectPoint = onSelectPoint
             )
         }
         return
@@ -192,8 +205,11 @@ fun TyphoonTrackMap(
     val amapAssetUri = if (darkTheme) ASSET_STYLE_AMAP_DARK else ASSET_STYLE_AMAP
 
     val userKey = userLocation?.let { "${it.latitude},${it.longitude}" }.orEmpty()
+    val onSelectPointState = rememberUpdatedState(onSelectPoint)
+    val selectionState = rememberUpdatedState(selection)
 
-    // Refresh track + wind layers when detail data arrives / updates.
+    // Fit the camera when the track itself changes. Selection moves the marker
+    // without refitting, so playback does not jump the map every step.
     LaunchedEffect(history, forecast, historyHex, forecastHex, mapReady, userKey, useGcj02) {
         val style = styleRef.value ?: return@LaunchedEffect
         val map = mapRef.value ?: return@LaunchedEffect
@@ -206,11 +222,33 @@ fun TyphoonTrackMap(
                 historyColorHex = historyHex,
                 forecastColorHex = forecastHex,
                 userLocation = userLocation,
-                useGcj02 = useGcj02
+                useGcj02 = useGcj02,
+                selection = selectionState.value
             )
             fitCamera(map, history, forecast, userLocation, useGcj02)
         }.onFailure { e ->
             Log.e(TAG, "Failed to refresh track layers", e)
+        }
+    }
+    // Selection moves the marker by rebuilding the track layers. Updating only the
+    // point and wind sources would avoid that, but those sources are created and
+    // removed together with the lines; that split is not done here.
+    LaunchedEffect(selection, mapReady) {
+        val style = styleRef.value ?: return@LaunchedEffect
+        if (!mapReady) return@LaunchedEffect
+        runCatching {
+            applyTrackLayers(
+                style = style,
+                history = history,
+                forecast = forecast,
+                historyColorHex = historyHex,
+                forecastColorHex = forecastHex,
+                userLocation = userLocation,
+                useGcj02 = useGcj02,
+                selection = selection
+            )
+        }.onFailure { e ->
+            Log.e(TAG, "Failed to move the selected point", e)
         }
     }
 
@@ -308,6 +346,30 @@ fun TyphoonTrackMap(
                                 map.uiSettings.isAttributionEnabled = true
                                 map.uiSettings.isCompassEnabled = true
                                 map.uiSettings.setAllGesturesEnabled(true)
+                                map.addOnMapClickListener { latLng ->
+                                    if (styleRef.value == null) return@addOnMapClickListener false
+                                    val screen = map.projection.toScreenLocation(latLng)
+                                    val box = RectF(
+                                        screen.x - 28f,
+                                        screen.y - 28f,
+                                        screen.x + 28f,
+                                        screen.y + 28f
+                                    )
+                                    val feature = runCatching {
+                                        map.queryRenderedFeatures(box, LAYER_CURRENT, LAYER_POINTS)
+                                    }.getOrNull().orEmpty().firstOrNull { hit ->
+                                        hit.hasProperty(PROP_KIND) && hit.hasProperty(PROP_INDEX)
+                                    } ?: return@addOnMapClickListener false
+                                    val kind = when (feature.getStringProperty(PROP_KIND)) {
+                                        KIND_FORECAST -> TrackPointKind.Forecast
+                                        KIND_OBSERVED -> TrackPointKind.Observed
+                                        else -> return@addOnMapClickListener false
+                                    }
+                                    val index = feature.getNumberProperty(PROP_INDEX)?.toInt()
+                                        ?: return@addOnMapClickListener false
+                                    onSelectPointState.value(TrackSelection(kind, index))
+                                    true
+                                }
                                 // Keep attribution clear of our bottom-start badge.
                                 runCatching {
                                     map.uiSettings.setAttributionMargins(12, 0, 12, 36)
@@ -325,7 +387,8 @@ fun TyphoonTrackMap(
                                             historyColorHex = historyHex,
                                             forecastColorHex = forecastHex,
                                             userLocation = userLocation,
-                                            useGcj02 = gcj
+                                            useGcj02 = gcj,
+                                            selection = selectionState.value
                                         )
                                         fitCamera(map, history, forecast, userLocation, gcj)
                                         post { mapReady = true }
@@ -484,7 +547,8 @@ private fun applyTrackLayers(
     historyColorHex: String,
     forecastColorHex: String,
     userLocation: UserLocation? = null,
-    useGcj02: Boolean = false
+    useGcj02: Boolean = false,
+    selection: TrackSelection? = null
 ) {
     val layersToRemove = listOf(
         LAYER_USER, LAYER_USER_LINK,
@@ -501,16 +565,19 @@ private fun applyTrackLayers(
         SOURCE_WIND7, SOURCE_WIND10, SOURCE_WIND12
     ).forEach { id -> runCatching { style.removeSource(id) } }
 
+    // Observed and forecast stay separate lists. Selection never promotes a
+    // forecast point onto the solid track, and missing observations are not filled.
+    val draw = trackDrawModel(history, forecast, selection)
     // #14 / TYP-55: map (GCJ-02 if needed) first, then unwrap every coordinate against
     // the storm's current position so nothing jumps across the antimeridian.
-    val mappedHistory = history.map { mapGeo(it.lng, it.lat, useGcj02) }
-    val mappedForecast = forecast.map { mapGeo(it.lng, it.lat, useGcj02) }
+    val mappedHistory = draw.observedLine.map { mapGeo(it.lng, it.lat, useGcj02) }
+    val mappedForecast = draw.forecastLine.map { mapGeo(it.lng, it.lat, useGcj02) }
     val refLng = trackReferenceLng(mappedHistory, mappedForecast)
     val drawHistory = unwrapTrack(mappedHistory, refLng)
     val drawForecast = unwrapTrack(mappedForecast, refLng)
 
-    // Wind circles under tracks — around the latest observed point.
-    val current = history.lastOrNull()
+    // Wind circles follow the selected moment. Radii come only from that point.
+    val current = draw.focus
     if (current != null) {
         addWindCircleLayer(
             style = style,
@@ -587,15 +654,22 @@ private fun applyTrackLayers(
         )
     }
 
+    val highlightObserved = when (selection?.kind) {
+        TrackPointKind.Observed -> selection.index
+        TrackPointKind.Forecast -> -1
+        null -> history.lastIndex
+    }
+    val highlightForecast = if (selection?.kind == TrackPointKind.Forecast) selection.index else -1
     val pointFeatures = ArrayList<Feature>()
     history.forEachIndexed { index, point ->
         val level = resolveIntensity(point.strong, point.power)
         val color = intensityColor(level)
-        val isCurrent = index == history.lastIndex
         val p = drawHistory[index]
         val feature = Feature.fromGeometry(Point.fromLngLat(p.lng, p.lat))
-        feature.addBooleanProperty("current", isCurrent)
+        feature.addBooleanProperty("current", index == highlightObserved)
         feature.addStringProperty("color", color.toHexRgb())
+        feature.addStringProperty(PROP_KIND, KIND_OBSERVED)
+        feature.addNumberProperty(PROP_INDEX, index.toDouble())
         pointFeatures += feature
     }
     forecast.forEachIndexed { index, point ->
@@ -603,8 +677,10 @@ private fun applyTrackLayers(
         val color = if (level.rank > 0) intensityColor(level) else null
         val p = drawForecast[index]
         val feature = Feature.fromGeometry(Point.fromLngLat(p.lng, p.lat))
-        feature.addBooleanProperty("current", false)
+        feature.addBooleanProperty("current", index == highlightForecast)
         feature.addStringProperty("color", color?.toHexRgb() ?: forecastColorHex)
+        feature.addStringProperty(PROP_KIND, KIND_FORECAST)
+        feature.addNumberProperty(PROP_INDEX, index.toDouble())
         pointFeatures += feature
     }
 
@@ -646,16 +722,21 @@ private fun applyTrackLayers(
         )
     }
 
-    // User location + dashed link to current storm center.
+    // User location + dashed link to the focused center (selected point, else latest observation).
     val user = userLocation?.takeIf { it.isValid }
-    val stormNow = history.lastOrNull()
+    val stormNow = draw.focus
+    val stormDraw = when (selection?.kind) {
+        TrackPointKind.Observed -> drawHistory.getOrNull(selection.index)
+        TrackPointKind.Forecast -> drawForecast.getOrNull(selection.index)
+        null -> drawHistory.lastOrNull()
+    } ?: drawHistory.lastOrNull()
     if (user != null) {
         val (rawULng, uLat) = mapLngLat(user.longitude, user.latitude, useGcj02)
         // Same frame as the track, so the link takes the short way round.
         val uLng = refLng?.let { unwrapLng(rawULng, it) } ?: rawULng
-        if (stormNow != null) {
-            val sLng = drawHistory.last().lng
-            val sLat = drawHistory.last().lat
+        if (stormNow != null && stormDraw != null) {
+            val sLng = stormDraw.lng
+            val sLat = stormDraw.lat
             val link = LineString.fromLngLats(
                 listOf(
                     Point.fromLngLat(uLng, uLat),
