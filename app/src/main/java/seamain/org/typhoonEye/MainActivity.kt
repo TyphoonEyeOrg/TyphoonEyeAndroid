@@ -45,6 +45,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
@@ -71,6 +74,8 @@ import seamain.org.typhoonEye.domain.favorites.toFavoriteDraft
 import seamain.org.typhoonEye.ui.DataMode
 import seamain.org.typhoonEye.ui.FavoritesViewModel
 import seamain.org.typhoonEye.ui.HistoryViewModel
+import seamain.org.typhoonEye.domain.replay.forTyphoon
+import seamain.org.typhoonEye.ui.PATH_REPLAY_UNBOUND_TOKEN
 import seamain.org.typhoonEye.ui.PathReplayViewModel
 import seamain.org.typhoonEye.ui.TyphoonUiState
 import seamain.org.typhoonEye.ui.TyphoonViewModel
@@ -681,7 +686,7 @@ fun TyphoonApp(
                                 fromCache = track.fromCache
                             )
                         },
-                        replay = pathReplay,
+                        replay = pathReplay.forTyphoon(track.typhoon.id),
                         onSelectTrackPoint = pathReplayViewModel::select,
                         onPlayReplay = pathReplayViewModel::play,
                         onPauseReplay = pathReplayViewModel::pause,
@@ -818,7 +823,7 @@ fun TyphoonApp(
                                 fromCache = live?.fromCache == true
                             )
                         },
-                        replay = pathReplay,
+                        replay = pathReplay.forTyphoon(typhoon.id),
                         onSelectTrackPoint = pathReplayViewModel::select,
                         onPlayReplay = pathReplayViewModel::play,
                         onPauseReplay = pathReplayViewModel::pause,
@@ -892,13 +897,29 @@ private fun DetailLoadingPlaceholder(
 /**
  * One playhead per open detail. A new storm id pauses the previous replay.
  * Leaving this composition pauses too, including back from live or historical detail.
+ * Stopping the activity (app backgrounded) pauses without dropping the selection.
  */
 @Composable
 private fun BindPathReplay(typhoon: Typhoon, replayViewModel: PathReplayViewModel) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    // Written by bind, read by a later dispose. 0 matches no visit, so a dispose
+    // that races ahead of the first bind cannot clear another page's playhead.
+    val bindToken = remember(typhoon.id) { intArrayOf(PATH_REPLAY_UNBOUND_TOKEN) }
     LaunchedEffect(typhoon.id, typhoon.points.size, typhoon.forecastPoints.size) {
-        replayViewModel.bind(typhoon.id, typhoon.points.size, typhoon.forecastPoints.size)
+        bindToken[0] = replayViewModel.bind(
+            typhoon.id,
+            typhoon.points.size,
+            typhoon.forecastPoints.size
+        )
     }
-    DisposableEffect(typhoon.id) {
-        onDispose { replayViewModel.leave() }
+    DisposableEffect(lifecycleOwner, typhoon.id) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) replayViewModel.pause()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            replayViewModel.leave(bindToken[0])
+        }
     }
 }

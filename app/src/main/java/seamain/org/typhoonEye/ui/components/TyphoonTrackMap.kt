@@ -230,6 +230,9 @@ fun TyphoonTrackMap(
             Log.e(TAG, "Failed to refresh track layers", e)
         }
     }
+    // Selection moves the marker by rebuilding the track layers. Updating only the
+    // point and wind sources would avoid that, but those sources are created and
+    // removed together with the lines; that split is not done here.
     LaunchedEffect(selection, mapReady) {
         val style = styleRef.value ?: return@LaunchedEffect
         if (!mapReady) return@LaunchedEffect
