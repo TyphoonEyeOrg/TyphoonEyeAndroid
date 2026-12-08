@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -72,6 +73,7 @@ import seamain.org.typhoonEye.domain.model.Typhoon
 import seamain.org.typhoonEye.domain.model.TyphoonPoint
 import seamain.org.typhoonEye.domain.model.pointIn
 import seamain.org.typhoonEye.domain.replay.PathReplayState
+import seamain.org.typhoonEye.domain.replay.timelineFollowIndex
 import seamain.org.typhoonEye.domain.model.UserLocation
 import seamain.org.typhoonEye.domain.util.distanceKmFrom
 import seamain.org.typhoonEye.domain.util.haversineKm
@@ -342,7 +344,6 @@ fun DetailScreen(
                         points = typhoon.points.asReversed(),
                         isForecast = false,
                         selection = replay.selection,
-                        playing = replay.playing,
                         onSelectPoint = onSelectTrackPoint,
                         emptyText = if (trackMissing) {
                             stringResource(R.string.history_track_missing)
@@ -357,7 +358,6 @@ fun DetailScreen(
                         points = typhoon.forecastPoints,
                         isForecast = true,
                         selection = replay.selection,
-                        playing = replay.playing,
                         onSelectPoint = onSelectTrackPoint,
                         emptyText = if (historicalRecord) {
                             stringResource(R.string.history_forecast_absent)
@@ -576,22 +576,22 @@ private fun TimelineTab(
     points: List<TyphoonPoint>,
     isForecast: Boolean,
     selection: TrackSelection?,
-    playing: Boolean,
     onSelectPoint: (TrackSelection) -> Unit,
     emptyText: String,
     modifier: Modifier = Modifier
 ) {
     val listState = rememberLazyListState()
+    val userDragInProgress by listState.interactionSource.collectIsDraggedAsState()
     val kind = if (isForecast) TrackPointKind.Forecast else TrackPointKind.Observed
-    LaunchedEffect(selection, playing, points.size, isForecast) {
-        if (!playing) return@LaunchedEffect
-        // A finger on the list owns the scroll. Playback must not jump it, and a
-        // paused tap must not scroll either — this effect runs only while playing.
-        if (listState.isScrollInProgress) return@LaunchedEffect
-        val selected = selection ?: return@LaunchedEffect
-        if (selected.kind != kind || points.isEmpty()) return@LaunchedEffect
-        val displayIndex = if (isForecast) selected.index else points.lastIndex - selected.index
-        if (displayIndex !in points.indices) return@LaunchedEffect
+    LaunchedEffect(selection, points.size, isForecast, userDragInProgress) {
+        // Item 0 is the section header. Follow a paused tap or scrub too; a finger
+        // already dragging this list is the only reason to stay put.
+        val displayIndex = timelineFollowIndex(
+            selection = selection,
+            listKind = kind,
+            pointCount = points.size,
+            userDragInProgress = userDragInProgress
+        ) ?: return@LaunchedEffect
         listState.animateScrollToItem(displayIndex + 1)
     }
     if (points.isEmpty()) {
