@@ -32,6 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -70,6 +71,7 @@ import seamain.org.typhoonEye.domain.favorites.toFavoriteDraft
 import seamain.org.typhoonEye.ui.DataMode
 import seamain.org.typhoonEye.ui.FavoritesViewModel
 import seamain.org.typhoonEye.ui.HistoryViewModel
+import seamain.org.typhoonEye.ui.PathReplayViewModel
 import seamain.org.typhoonEye.ui.TyphoonUiState
 import seamain.org.typhoonEye.ui.TyphoonViewModel
 import seamain.org.typhoonEye.ui.components.AppUpdateHost
@@ -202,6 +204,8 @@ fun TyphoonApp(
     val historyUi by historyViewModel.ui.collectAsStateWithLifecycle()
     val historyDetail by historyViewModel.detailUi.collectAsStateWithLifecycle()
     val favorites by favoritesViewModel.favorites.collectAsStateWithLifecycle()
+    val pathReplayViewModel: PathReplayViewModel = viewModel()
+    val pathReplay by pathReplayViewModel.state.collectAsStateWithLifecycle()
     val loadedTyphoons = (uiState as? TyphoonUiState.Success)?.typhoons.orEmpty()
     val context = LocalContext.current
     val navController = rememberNavController()
@@ -636,6 +640,7 @@ fun TyphoonApp(
             }
             when {
                 track != null -> {
+                    BindPathReplay(track.typhoon, pathReplayViewModel)
                     DetailScreen(
                         typhoon = track.typhoon,
                         loading = historyDetail.loading,
@@ -675,7 +680,12 @@ fun TyphoonApp(
                                 updatedAtEpochMs = track.fetchedAtEpochMs,
                                 fromCache = track.fromCache
                             )
-                        }
+                        },
+                        replay = pathReplay,
+                        onSelectTrackPoint = pathReplayViewModel::select,
+                        onPlayReplay = pathReplayViewModel::play,
+                        onPauseReplay = pathReplayViewModel::pause,
+                        onScrubReplay = pathReplayViewModel::scrub
                     )
                 }
                 historyDetail.loading -> {
@@ -764,6 +774,7 @@ fun TyphoonApp(
 
             when {
                 typhoon != null -> {
+                    BindPathReplay(typhoon, pathReplayViewModel)
                     DetailScreen(
                         typhoon = typhoon,
                         loading = detailLoading,
@@ -806,7 +817,12 @@ fun TyphoonApp(
                                 updatedAtEpochMs = lastUpdatedAtMs,
                                 fromCache = live?.fromCache == true
                             )
-                        }
+                        },
+                        replay = pathReplay,
+                        onSelectTrackPoint = pathReplayViewModel::select,
+                        onPlayReplay = pathReplayViewModel::play,
+                        onPauseReplay = pathReplayViewModel::pause,
+                        onScrubReplay = pathReplayViewModel::scrub
                     )
                 }
                 // First frames / in-flight fetch — never flash a blank surface.
@@ -870,5 +886,19 @@ private fun DetailLoadingPlaceholder(
                 )
             }
         }
+    }
+}
+
+/**
+ * One playhead per open detail. A new storm id pauses the previous replay.
+ * Leaving this composition pauses too, including back from live or historical detail.
+ */
+@Composable
+private fun BindPathReplay(typhoon: Typhoon, replayViewModel: PathReplayViewModel) {
+    LaunchedEffect(typhoon.id, typhoon.points.size, typhoon.forecastPoints.size) {
+        replayViewModel.bind(typhoon.id, typhoon.points.size, typhoon.forecastPoints.size)
+    }
+    DisposableEffect(typhoon.id) {
+        onDispose { replayViewModel.leave() }
     }
 }

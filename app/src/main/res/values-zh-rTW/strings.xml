@@ -205,6 +205,15 @@
     <string name="track_map_hint_no_wind">歷史實線 · 預報虛線 · 可縮放拖曳</string>
     <string name="map_track_draw_failed">軌跡繪製失敗</string>
     <string name="map_load_failed">地圖載入失敗</string>
+    <string name="path_replay_play">播放路徑</string>
+    <string name="path_replay_pause">暫停路徑</string>
+    <string name="path_replay_slider">實況路徑位置</string>
+    <string name="path_replay_position">第 %1$d 個觀測，共 %2$d 個</string>
+    <string name="path_replay_forecast_selected">已選中預報點，播放已暫停。</string>
+    <string name="path_replay_showing">所選觀測時刻：%1$s</string>
+    <string name="path_replay_showing_forecast">所選預報點：%1$s</string>
+    <string name="cd_track_point_observed">實況點 %1$s</string>
+    <string name="cd_track_point_forecast">預報點 %1$s</string>
     <string name="timeline_wind_speed">風速 %1$s m/s</string>
     <string name="timeline_pressure">氣壓 %1$s hPa</string>
     <string name="timeline_intensity">強度 %1$s</string>
