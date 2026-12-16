@@ -1,6 +1,7 @@
 package seamain.org.typhoonEye.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +23,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import seamain.org.typhoonEye.R
@@ -38,6 +42,8 @@ fun PointTimelineItem(
     point: TyphoonPoint,
     isForecast: Boolean = false,
     showConnector: Boolean = true,
+    selected: Boolean = false,
+    onClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -47,17 +53,27 @@ fun PointTimelineItem(
     } else {
         intensityColor(level)
     }
+    val timeLabel = formatObservationTime(point.time, context = context, showRelative = !isForecast)
+    val pointCd = stringResource(
+        if (isForecast) R.string.cd_track_point_forecast else R.string.cd_track_point_observed,
+        timeLabel
+    )
 
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .semantics {
+                this.selected = selected
+                contentDescription = pointCd
+            }
             .padding(vertical = 2.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Box(
                 modifier = Modifier
-                    .size(12.dp)
+                    .size(if (selected) 16.dp else 12.dp)
                     .clip(CircleShape)
                     .background(color)
             )
@@ -75,13 +91,17 @@ fun PointTimelineItem(
             modifier = Modifier.weight(1f),
             shape = MaterialTheme.shapes.medium,
             colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                containerColor = if (selected) {
+                    MaterialTheme.colorScheme.primaryContainer
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerHigh
+                }
             ),
             elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
         ) {
             Column(modifier = Modifier.padding(12.dp)) {
                 Text(
-                    text = formatObservationTime(point.time, context = context, showRelative = !isForecast),
+                    text = timeLabel,
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
                     color = color

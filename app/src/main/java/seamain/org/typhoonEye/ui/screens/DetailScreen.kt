@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -46,6 +47,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -63,10 +65,17 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import seamain.org.typhoonEye.R
 import seamain.org.typhoonEye.ui.components.DemoDataBanner
+import seamain.org.typhoonEye.ui.components.PathPlaybackBar
+import seamain.org.typhoonEye.domain.model.TrackPointKind
+import seamain.org.typhoonEye.domain.model.TrackSelection
 import seamain.org.typhoonEye.domain.model.Typhoon
 import seamain.org.typhoonEye.domain.model.TyphoonPoint
+import seamain.org.typhoonEye.domain.model.pointIn
+import seamain.org.typhoonEye.domain.replay.PathReplayState
+import seamain.org.typhoonEye.domain.replay.timelineFollowIndex
 import seamain.org.typhoonEye.domain.model.UserLocation
 import seamain.org.typhoonEye.domain.util.distanceKmFrom
+import seamain.org.typhoonEye.domain.util.haversineKm
 import seamain.org.typhoonEye.domain.util.roundKm
 import seamain.org.typhoonEye.ui.components.IntensityBadge
 import seamain.org.typhoonEye.ui.components.MetricGrid
@@ -85,6 +94,7 @@ import seamain.org.typhoonEye.ui.util.formatObservationTime
 import seamain.org.typhoonEye.ui.util.latestPoint
 import seamain.org.typhoonEye.ui.util.moveLabel
 import seamain.org.typhoonEye.ui.util.quadrants
+import seamain.org.typhoonEye.ui.util.resolveIntensity
 import seamain.org.typhoonEye.ui.util.WindRadiiKm
 import seamain.org.typhoonEye.ui.util.windRadii10
 import seamain.org.typhoonEye.ui.util.windRadii12
@@ -113,7 +123,13 @@ fun DetailScreen(
     statusMessage: String? = null,
     /** Null hides the control (previews and callers that cannot persist a favorite). */
     isFavorite: Boolean = false,
-    onToggleFavorite: (() -> Unit)? = null
+    onToggleFavorite: (() -> Unit)? = null,
+    /** Shared with the map and both timelines. Kind is observed vs forecast, not a timestamp. */
+    replay: PathReplayState = PathReplayState(),
+    onSelectTrackPoint: (TrackSelection) -> Unit = {},
+    onPlayReplay: () -> Unit = {},
+    onPauseReplay: () -> Unit = {},
+    onScrubReplay: (Int) -> Unit = {}
 ) {
     var tabIndex by rememberSaveable { mutableIntStateOf(0) }
     val tabs = listOf(
@@ -122,7 +138,15 @@ fun DetailScreen(
         stringResource(R.string.tab_history),
         stringResource(R.string.tab_forecast)
     )
+    val context = LocalContext.current
     val last = typhoon.latestPoint()
+    val selectedPoint = replay.selection?.pointIn(typhoon.points, typhoon.forecastPoints)
+    val focusedObserved = selectedPoint?.takeIf { replay.selection?.kind == TrackPointKind.Observed }
+    val focusedForecast = selectedPoint?.takeIf { replay.selection?.kind == TrackPointKind.Forecast }
+    val shownPoint = selectedPoint ?: last
+    val replayTime = typhoon.points.getOrNull(replay.observedIndex)?.let { point ->
+        formatObservationTime(point.time, context = context)
+    }
     val title = typhoon.displayName()
     val detailCd = stringResource(R.string.cd_typhoon_detail, title)
     val backCd = stringResource(R.string.back)
@@ -243,7 +267,7 @@ fun DetailScreen(
                     }
                 }
             }
-            DetailHero(typhoon = typhoon)
+            DetailHero(typhoon = typhoon, focusedPoint = selectedPoint)
 
             if (loading) {
                 LinearProgressIndicator(
@@ -268,6 +292,16 @@ fun DetailScreen(
                 }
             }
 
+            if (typhoon.points.isNotEmpty() && replay.observedCount > 0) {
+                PathPlaybackBar(
+                    state = replay,
+                    observedTimeLabel = replayTime,
+                    onPlay = onPlayReplay,
+                    onPause = onPauseReplay,
+                    onScrub = onScrubReplay
+                )
+            }
+
             AnimatedContent(
                 targetState = tabIndex,
                 transitionSpec = {
@@ -286,7 +320,9 @@ fun DetailScreen(
                     0 -> OverviewTab(
                         typhoon = typhoon,
                         loading = loading,
-                        last = last,
+                        last = shownPoint,
+                        observedMoment = focusedObserved != null,
+                        forecastMoment = focusedForecast != null,
                         userLocation = userLocation,
                         modifier = Modifier.fillMaxSize()
                     )
@@ -295,6 +331,8 @@ fun DetailScreen(
                         forecast = typhoon.forecastPoints,
                         userLocation = userLocation,
                         mapBasemap = mapBasemap,
+                        selection = replay.selection,
+                        onSelectPoint = onSelectTrackPoint,
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(horizontal = 16.dp, vertical = 12.dp)
@@ -304,6 +342,8 @@ fun DetailScreen(
                         subtitle = stringResource(R.string.history_points_subtitle, typhoon.points.size),
                         points = typhoon.points.asReversed(),
                         isForecast = false,
+                        selection = replay.selection,
+                        onSelectPoint = onSelectTrackPoint,
                         emptyText = if (trackMissing) {
                             stringResource(R.string.history_track_missing)
                         } else {
@@ -316,6 +356,8 @@ fun DetailScreen(
                         subtitle = stringResource(R.string.forecast_points_subtitle, typhoon.forecastPoints.size),
                         points = typhoon.forecastPoints,
                         isForecast = true,
+                        selection = replay.selection,
+                        onSelectPoint = onSelectTrackPoint,
                         emptyText = if (historicalRecord) {
                             stringResource(R.string.history_forecast_absent)
                         } else {
@@ -334,11 +376,21 @@ private fun OverviewTab(
     typhoon: Typhoon,
     loading: Boolean,
     last: TyphoonPoint?,
+    observedMoment: Boolean,
+    forecastMoment: Boolean,
     modifier: Modifier = Modifier,
     userLocation: UserLocation? = null
 ) {
     val context = LocalContext.current
-    val distanceKm = typhoon.distanceKmFrom(userLocation)
+    val distanceKm = if (last != null && (observedMoment || forecastMoment)) {
+        if (userLocation?.isValid == true && !(last.lat == 0.0 && last.lng == 0.0)) {
+            haversineKm(userLocation.latitude, userLocation.longitude, last.lat, last.lng)
+        } else {
+            null
+        }
+    } else {
+        typhoon.distanceKmFrom(userLocation)
+    }
     Column(
         modifier = modifier
             .verticalScroll(rememberScrollState())
@@ -357,6 +409,22 @@ private fun OverviewTab(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+        }
+
+        if (last != null && (observedMoment || forecastMoment)) {
+            Text(
+                text = stringResource(
+                    if (forecastMoment) R.string.path_replay_showing_forecast else R.string.path_replay_showing,
+                    formatObservationTime(last.time, context = context, showRelative = !forecastMoment)
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (forecastMoment) {
+                    MaterialTheme.colorScheme.tertiary
+                } else {
+                    MaterialTheme.colorScheme.primary
+                },
+                modifier = Modifier.padding(bottom = 8.dp)
+            )
         }
 
         MetricGrid(
@@ -506,9 +574,25 @@ private fun TimelineTab(
     subtitle: String,
     points: List<TyphoonPoint>,
     isForecast: Boolean,
+    selection: TrackSelection?,
+    onSelectPoint: (TrackSelection) -> Unit,
     emptyText: String,
     modifier: Modifier = Modifier
 ) {
+    val listState = rememberLazyListState()
+    val kind = if (isForecast) TrackPointKind.Forecast else TrackPointKind.Observed
+    // Keys are the selected item only. Drag and fling are read here, not as keys,
+    // so lifting a finger does not restart this effect and yank the list back.
+    LaunchedEffect(selection, points.size, isForecast) {
+        val displayIndex = timelineFollowIndex(
+            selection = selection,
+            listKind = kind,
+            pointCount = points.size,
+            userDragInProgress = listState.isScrollInProgress
+        ) ?: return@LaunchedEffect
+        // Item 0 is the section header.
+        listState.animateScrollToItem(displayIndex + 1)
+    }
     if (points.isEmpty()) {
         Column(modifier = modifier) {
             SectionHeader(title = title, subtitle = subtitle, icon = Icons.Filled.Timeline)
@@ -519,16 +603,20 @@ private fun TimelineTab(
 
     LazyColumn(
         modifier = modifier,
+        state = listState,
         contentPadding = PaddingValues(bottom = 24.dp)
     ) {
         item {
             SectionHeader(title = title, subtitle = subtitle, icon = Icons.Filled.Timeline)
         }
-        itemsIndexed(points, key = { index, point -> "${point.time}-$index" }) { index, point ->
+        itemsIndexed(points, key = { index, point -> "${kind.name}-${point.time}-$index" }) { index, point ->
+            val sourceIndex = if (isForecast) index else points.lastIndex - index
             PointTimelineItem(
                 point = point,
                 isForecast = isForecast,
                 showConnector = index != points.lastIndex,
+                selected = selection?.kind == kind && selection.index == sourceIndex,
+                onClick = { onSelectPoint(TrackSelection(kind, sourceIndex)) },
                 modifier = Modifier.padding(horizontal = 16.dp)
             )
         }
@@ -536,8 +624,12 @@ private fun TimelineTab(
 }
 
 @Composable
-private fun DetailHero(typhoon: Typhoon) {
-    val intensity = typhoon.currentIntensity()
+private fun DetailHero(typhoon: Typhoon, focusedPoint: TyphoonPoint? = null) {
+    val intensity = if (focusedPoint != null) {
+        resolveIntensity(focusedPoint.strong, focusedPoint.power)
+    } else {
+        typhoon.currentIntensity()
+    }
     val scheme = MaterialTheme.colorScheme
     Box(
         modifier = Modifier
