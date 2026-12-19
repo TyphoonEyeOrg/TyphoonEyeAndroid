@@ -1,0 +1,4 @@
+- Added favorite typhoons stored locally with a home screen Favorites entry
+- Added shareable PNG track image export with source, time, credit, and disclaimer (excludes location by default; works offline)
+- Added observed track replay on map and timeline (reported points only; pauses on background or storm switch)
+Unofficial app. In an emergency, follow your local authority's warnings.
