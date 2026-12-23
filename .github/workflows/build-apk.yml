@@ -152,6 +152,11 @@ jobs:
       #  - no VERSION_NAME/VERSION_CODE (GITHUB_ENV would otherwise leak
       #    git-rev-list as versionCode, which F-Droid does not set)
       #  - keep only sdk.dir + release signing so the APK matches AllowedAPKSigningKeys
+      # Unit tests compile FdroidRelease first. Clearing VERSION_NAME afterwards
+      # regenerates BuildConfig and makes assembleFdroidRelease recompile Kotlin
+      # incrementally. Incremental Compose compilation can emit different
+      # $changed stability bitmasks than a clean compile (F-Droid always builds
+      # clean), which changes classes.dex. Force a clean assemble (#78 / TYP-71).
       - name: Build Release APK (fdroid flavor)
         if: ${{ inputs.build_type == 'release' || inputs.build_type == '' }}
         env:
@@ -179,7 +184,7 @@ jobs:
             fi
           } > local.properties
           ./gradlew --stop || true
-          ./gradlew assembleFdroidRelease --stacktrace
+          ./gradlew clean assembleFdroidRelease --stacktrace --no-build-cache
 
       - name: Process & Rename APK Artifacts
         run: |
